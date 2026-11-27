@@ -7,12 +7,15 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<!-- QR 은 이 기기에서 직접 만든다 (바깥 QR 서비스가 막히면 깨진 그림이 뜨던 문제) -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <style>
   :root{--mint:#3FE5A0;--pink:#ff4fa3;--cyan:#38d4ff;--bg:#05070e;
     --panel:rgba(12,18,34,.92);--ink:#eaf4ff;--dim:#8fa3c0}
   *{margin:0;padding:0;box-sizing:border-box}
   body{background:radial-gradient(ellipse at 50% -20%,#101a33,var(--bg) 60%);min-height:100vh;
-    font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--ink);padding:28px}
+    font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--ink);padding:28px;
+    word-break:keep-all;overflow-wrap:break-word}
   .wrap{max-width:1200px;margin:0 auto}
   h1{font-size:26px;font-weight:900;text-align:center;margin-bottom:4px}
   h1 em{font-style:normal;color:var(--mint)}
@@ -94,14 +97,62 @@
   .prop .s{font-weight:800} .prop .g{color:var(--mint)} .prop .b{color:#ff8aa5}
   .prop .by{color:var(--dim);font-size:12px}
   .prop button{margin-top:8px;padding:7px 12px;font-size:12px;border-radius:8px;width:auto}
+  .hero{position:relative;border-radius:18px;overflow:hidden;min-height:150px;margin-bottom:18px;
+    padding:30px 32px;display:flex;flex-direction:column;justify-content:center;
+    background:#0b1224 url(assets/teacher_head.webp) right center/cover no-repeat}
+  .hero::before{content:"";position:absolute;inset:0;
+    background:linear-gradient(90deg,rgba(5,9,20,.88) 0%,rgba(5,9,20,.6) 38%,rgba(5,9,20,0) 68%)}
+  .hero>*{position:relative;margin:0;text-align:left}
+  .hero h1{font-size:30px;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+  .hero .sub{color:#c9d6ea}
+  .hero .sub{margin-top:8px}
+  .entry{display:flex;align-items:center;gap:22px;justify-content:center;flex-wrap:wrap}
+  .entry .codeBox{text-align:center}
+  #qrUrl{font-size:12px;color:var(--dim);word-break:break-all;max-width:220px}
+  .shroomRow span{width:44px;aspect-ratio:1;background:url(assets/icons/shroom-off.png) center/contain no-repeat;
+    opacity:.75;transition:opacity .8s,transform .8s,filter .8s}
+  .shroomRow span.lit{background-image:url(assets/icons/shroom-on.png);opacity:1;transform:translateY(-3px) scale(1.08);
+    filter:drop-shadow(0 0 10px rgba(63,229,160,.9))}
+  #moodCard{flex:1;min-width:300px}
+  .moodTbl{display:grid;grid-template-columns:76px repeat(5,minmax(0,1fr));gap:6px 8px;align-items:center;text-align:center}
+  .moodTbl img{width:46px;height:auto;display:block;margin:0 auto}
+  .moodTbl .rl{text-align:left;color:var(--dim);font-size:14px;font-weight:700}
+  .moodTbl .mc{font-size:26px;font-weight:900;color:var(--ink)}
+  .moodTbl .mc.zero{color:rgba(255,255,255,.22)}
+  .moodTbl .ml{font-size:12px;color:var(--dim)}
+  @media (max-width:520px){#code-big{font-size:40px;letter-spacing:.12em}}
+  @media (max-width:520px){.moodTbl{grid-template-columns:58px repeat(5,minmax(0,1fr));gap:6px 4px}.moodTbl img{width:34px}.moodTbl .rl{font-size:12px}.moodTbl .mc{font-size:22px}.moodTbl .ml{font-size:11px}}
+  .moodChange{display:flex;gap:10px;margin-top:14px}
+  .moodChange>div{flex:1;border-radius:12px;padding:10px;text-align:center;background:rgba(255,255,255,.05)}
+  .moodChange b{display:block;font-size:30px;font-weight:900}
+  .moodChange span{font-size:13px;color:var(--dim)}
+  .moodChange .up b{color:var(--mint)} .moodChange .same b{color:var(--ink)} .moodChange .down b{color:#ffb86b}
+  .wrongItem .rank{width:30px;height:30px;border-radius:50%;background:rgba(255,79,163,.18);color:#ff9cc8;
+    display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;flex-shrink:0}
+  .wrongItem .name{font-size:20px}
+  .wrongItem .wbar{height:10px}
+  .wrongItem .cnt{font-size:18px}
+  #privBar{display:flex;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}
+  #btn-priv{border-color:rgba(255,215,94,.45);color:#ffe9a8}
+  #privBar .hint{font-size:13px;color:var(--dim)}
+  #privSec{display:none;margin-top:14px}
+  body.priv #privSec{display:block}
+  .privTools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .privTools button{width:auto;padding:10px 14px;font-size:13px}
+  .noteChip b{display:none}
+  body.priv .noteChip b{display:block}
+  .prop .by{display:none}
+  body.priv .prop .by{display:block}
   .docLinks{margin-top:14px;font-size:13px;color:var(--dim)}
   .docLinks a{color:var(--cyan);text-decoration:none;font-weight:700}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🏍️ 마음의 밤길 라이더 — <em>교사 발표모드</em></h1>
-  <div class="sub">LevLab Yeol · 마음건강 SEL — 감정 조절</div>
+  <header class="hero">
+    <h1>🏍️ 마음의 밤길 라이더 — <em>교사 발표모드</em></h1>
+    <div class="sub">LevLab Yeol · 마음건강 SEL — 감정 조절</div>
+  </header>
 
   <div id="setup" class="card">
     <h3 style="font-size:18px">교실 코드 만들기</h3>
@@ -112,10 +163,11 @@
       🗺️ 우리 반 모드는 <b>4개의 길을 순서대로 달리는 여정</b>입니다.<br>
       4개 차시 동안 <b>같은 코드를 사용</b>하면 학생별 기록이 계속 이어져요.</p>
     <div class="row">
-      <input id="code" maxlength="4" placeholder="CODE">
+      <input id="code" maxlength="6" placeholder="CODE">
       <button class="ghost" id="btn-new">🎲 새 코드</button>
     </div>
     <button class="primary" id="btn-start" style="width:100%">발표모드 시작 🌙</button>
+    <p style="color:var(--dim);font-size:12.5px;margin-top:10px;line-height:1.6">새 코드는 6자리예요. 지난 수업에 쓰던 4자리 코드도 그대로 입력하면 이어집니다.</p>
     <div class="docLinks">📄 수업 자료:
       <a href="docs/지도안_마음의밤길라이더.docx" download>45분 지도안</a> ·
       <a href="docs/활동지_마음의밤길라이더.docx" download>학생 활동지</a></div>
@@ -123,17 +175,18 @@
 
   <div id="live">
     <div class="top">
-      <div class="card"><div id="code-big">----</div><div class="lbl">교실 코드 — 게임에서 ‘우리 반 모드’로 입장</div></div>
-      <div class="card"><img id="qr" alt="QR"><div class="lbl">QR로 바로 입장</div></div>
+      <div class="card" style="flex:1.4">
+        <div class="entry">
+          <div class="codeBox"><div id="code-big">------</div><div class="lbl">교실 코드 — 게임에서 ‘우리 반 모드’로 입장</div></div>
+          <div class="codeBox"><img id="qr" alt="입장 QR"><div id="qrUrl" class="lbl"></div></div>
+        </div>
+      </div>
       <div class="card">
         <div class="statRow">
           <div><div class="bignum" id="n-riders">0</div><div class="lbl">입장</div></div>
           <div><div class="bignum" id="n-done">0</div><div class="lbl">여정 완주</div></div>
           <div><div class="bignum" id="n-ff">0</div><div class="lbl">반 전체 ✦</div></div>
         </div>
-        <button class="ghost" id="btn-csv" style="margin-top:12px;width:100%">📥 결과 저장 (CSV — 엑셀용)</button>
-        <button class="ghost" id="btn-clear" style="margin-top:8px;width:100%;font-size:13px">🙈 지금 기록 모두 숨기기 (새 수업용)</button>
-        <button class="ghost" id="btn-unhide" style="margin-top:6px;width:100%;font-size:12px;display:none">숨긴 기록 다시 보기</button>
       </div>
     </div>
 
@@ -145,9 +198,16 @@
     </div>
 
     <div class="cols">
-      <div class="card" id="gridCard">
-        <h3 class="sec">🏍️ 라이더 현황</h3>
-        <div id="grid"><div id="empty">아직 입장한 학생이 없어요.<br>게임 첫 화면 → 우리 반 모드 → 교실 코드 입력 🌱</div></div>
+      <div class="card" id="moodCard">
+        <h3 class="sec">🌤️ 우리 반 마음 날씨 <span style="color:var(--dim);font-weight:600;font-size:13px">— 출발 전 → 다 달린 뒤 (사람 수)</span></h3>
+        <div class="moodTbl" id="moodTbl"></div>
+        <div class="moodChange">
+          <div class="up"><b id="mood-up">0</b><span>맑아졌어요</span></div>
+          <div class="same"><b id="mood-same">0</b><span>그대로예요</span></div>
+          <div class="down"><b id="mood-down">0</b><span>흐려졌어요</span></div>
+        </div>
+        <div class="tip">💡 숫자는 반 전체 합계만 보여요. 흐려진 친구가 있어도 누구인지 찾지 말고,
+          “흐린 날엔 무엇이 도움이 될까?”를 함께 이야기해 보세요.</div>
       </div>
       <div class="card" id="wrongCard">
         <h3 class="sec">🏷️ 우리 반이 헷갈린 생각 이름표 TOP3</h3>
@@ -168,6 +228,21 @@
           (게임 결과 화면 → "우리 반 갈림길 문항 제안하기")<br>
           검수 후 content.js의 forks에 붙여넣으면 게임에 등장!</div></div>
       </div>
+    </div>
+
+    <!-- 학생별 기록: 프로젝터에 띄우지 않는 교사 전용 영역 -->
+    <div id="privBar">
+      <button class="ghost" id="btn-priv">👤 학생별 보기 (교사 전용)</button>
+      <span class="hint">프로젝터에 비치지 않을 때 여세요. 열면 학생별 카드·한 줄 쓴 사람·CSV 저장이 보입니다.</span>
+    </div>
+    <div id="privSec" class="card" style="margin-top:12px">
+      <div class="privTools">
+        <button class="ghost" id="btn-csv">📥 결과 저장 (CSV — 엑셀용)</button>
+        <button class="ghost" id="btn-clear">🙈 지금 기록 모두 숨기기 (새 수업용)</button>
+        <button class="ghost" id="btn-unhide" style="display:none">숨긴 기록 다시 보기</button>
+      </div>
+      <h3 class="sec">🏍️ 라이더 현황 <span style="color:var(--dim);font-weight:600;font-size:13px">— 닉네임 가나다순</span></h3>
+      <div id="grid"><div id="empty">아직 입장한 학생이 없어요.<br>게임 첫 화면 → 우리 반 모드 → 교실 코드 입력 🌱</div></div>
     </div>
   </div>
 </div>
@@ -201,15 +276,44 @@ const $ = s => document.querySelector(s);
 
 $("#btn-new").onclick = () => {
   let c = "";
-  for (let i = 0; i < 4; i++) c += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+  for (let i = 0; i < 6; i++) c += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
   $("#code").value = c;
 };
 $("#btn-start").onclick = () => {
   const code = ($("#code").value || "").trim().toUpperCase();
-  if (code.length !== 4) { alert("4글자 코드를 만들어주세요!"); return; }
+  // 지난 수업의 4글자 코드(직접 정한 것 포함)도 그대로 쓸 수 있다
+  if (!(code.length === 4 || /^[A-Z0-9]{6}$/.test(code))) { alert("‘새 코드’로 6자리 코드를 만들어 주세요.\n(지난 수업의 4자리 코드도 쓸 수 있어요)"); return; }
   startLive(code);
 };
 
+function makeQR(text){
+  try { const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createDataURL(6, 2); }
+  catch (e) { return null; }
+}
+// 교사 전용 보기: 기본은 닫힘 (프로젝터에는 반 전체 숫자만)
+$("#btn-priv").onclick = () => {
+  const on = document.body.classList.toggle("priv");
+  $("#btn-priv").textContent = on ? "🙈 학생별 기록 닫기" : "👤 학생별 보기 (교사 전용)";
+};
+// 우리 반 마음 날씨: 출발 전·다 달린 뒤 사람 수, 바뀐 방향 (반 전체 합계만)
+const MOOD_LBL = ["", "폭풍", "비", "흐림", "구름 조금", "맑음"];
+function drawMood(riders){
+  const pre = [0,0,0,0,0,0], post = [0,0,0,0,0,0];
+  let up = 0, same = 0, down = 0;
+  for (const r of riders){
+    const a = num(r.moodPre), b = num(r.moodPost);
+    if (a >= 1 && a <= 5) pre[a]++;
+    if (b >= 1 && b <= 5) post[b]++;
+    if (a >= 1 && a <= 5 && b >= 1 && b <= 5){ if (b > a) up++; else if (b < a) down++; else same++; }
+  }
+  const cell = n => `<div class="mc${n ? "" : " zero"}">${n}</div>`;
+  let h = '<div></div>';
+  for (let v = 1; v <= 5; v++) h += `<div><img src="assets/icons/mood-${v}.png" alt=""><div class="ml">${MOOD_LBL[v]}</div></div>`;
+  h += '<div class="rl">출발 전</div>' + pre.slice(1).map(cell).join("");
+  h += '<div class="rl">다 달린 뒤</div>' + post.slice(1).map(cell).join("");
+  $("#moodTbl").innerHTML = h;
+  $("#mood-up").textContent = up; $("#mood-same").textContent = same; $("#mood-down").textContent = down;
+}
 let unsub = null, gotSnap = false, prevFF = {};
 function listen(code, attempt){
   if (unsub){ try { unsub(); } catch(e){} }
@@ -227,10 +331,13 @@ function startLive(code){
   $("#setup").style.display = "none";
   $("#live").style.display = "block";
   $("#code-big").textContent = code;
-  $("#qr").src = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&data="
-    + encodeURIComponent(GAME_URL + "?room=" + code);
+  const url = GAME_URL + "?room=" + code;
+  const qr = makeQR(url);
+  if (qr) { $("#qr").src = qr; $("#qr").style.display = ""; }
+  else $("#qr").style.display = "none";
+  $("#qrUrl").textContent = qr ? "QR로 바로 입장" : url;   // QR 을 못 만들면 주소를 대신 보여 준다
   const row = $("#shroomRow"); row.innerHTML = "";
-  for (let i = 0; i < 10; i++){ const s = document.createElement("span"); s.textContent = "🍄"; row.appendChild(s); }
+  for (let i = 0; i < 10; i++){ const s = document.createElement("span"); s.setAttribute("aria-hidden", "true"); row.appendChild(s); }
   signIn().then(() => { listen(code, 0); listenProposals(code); }).catch(() => {
     $("#grid").innerHTML = '<div id="empty">😢 실시간 연결(익명 로그인)에 실패했어요.<br>잠시 뒤 새로고침해 주세요.</div>';
   });
@@ -283,6 +390,9 @@ function visibleRiders(raw){
     m.ff = Math.max(...list.map(r => num(r.ff)));
     m.mapsDone = Math.max(...list.map(r => num(r.mapsDone)));
     m.done = list.some(r => r.done);
+    // 마음 날씨는 가장 최근 기록 한 건의 두 값만 (다른 기기·다른 날 값과 짝짓지 않게)
+    const latest = list[list.length - 1];
+    m.moodPre = latest.moodPre; m.moodPost = latest.moodPost;
     out.push(m);
   }
   return out;
@@ -353,7 +463,8 @@ $("#btn-csv").onclick = () => {
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return `"${s.replace(/"/g,'""')}"`; };
   const head = ["이름","반딧불이(누적)","호흡싱크(평균%)","여정 진행","여정 완주",
-    "밤의 숲","새벽 바다","등불 골목","도시의 밤","부딪힌 생각(누적)",...WRONG_KEYS,"한 줄 성찰"];
+    "밤의 숲","새벽 바다","등불 골목","도시의 밤","부딪힌 생각(누적)",...WRONG_KEYS,"한 줄 성찰",
+    "마음 날씨(출발 전)","마음 날씨(다 달린 뒤)"];
   const gradeKo = { gold:"금", silver:"은", bronze:"동" };
   const mapCell = (r, k) => {
     const m = (r.journey || {})[k];
@@ -365,7 +476,8 @@ $("#btn-csv").onclick = () => {
     (r.done && r.mapsDone != null) ? "O" : (r.done ? "구버전 완주" : ""),
     mapCell(r,"night"), mapCell(r,"sea"), mapCell(r,"alley"), mapCell(r,"city"),
     num(r.hits),
-    ...WRONG_KEYS.map(k => num((r.wrong||{})[k])), r.note||""
+    ...WRONG_KEYS.map(k => num((r.wrong||{})[k])), r.note||"",
+    MOOD_LBL[num(r.moodPre)] || "", MOOD_LBL[num(r.moodPost)] || ""
   ].map(esc).join(","));
   const csv = "﻿" + head.map(esc).join(",") + "\n" + rows.join("\n");
   const a = document.createElement("a");
@@ -386,15 +498,17 @@ function render(snap){
 }
 function draw(){
   const riders = visibleRiders(lastRaw);
-  riders.sort((a, b) => (num(b.ff)) - (num(a.ff)));
+  // 학생별 목록은 닉네임 가나다순 (점수순으로 세우면 순위표처럼 보여서)
+  riders.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ko"));
   lastRiders = riders;
 
-  // 한 줄 성찰 벽
+  // 한 줄 성찰 벽 — 기본은 이름 없이 문장만 (교사 전용 보기에서만 이름)
   const notes = riders.filter(r => r.note);
-  if (notes.length){
-    $("#notesWall").innerHTML = notes.map(r =>
-      `<span class="noteChip"><b>${(r.name||"라이더").replace(/[<>&]/g,"")}</b>${(r.note||"").replace(/[<>&]/g,"")}</span>`).join("");
-  }
+  $("#notesWall").innerHTML = notes.length
+    ? notes.map(r => `<span class="noteChip"><b>${escH(r.name || "라이더")}</b>${escH(r.note)}</span>`).join("")
+    : '<div class="empty-sub">완주한 학생들이 남긴 "오늘 나에게 남은 문장"이 실시간으로 모입니다.</div>';
+
+  drawMood(riders);
 
   const totalFF = riders.reduce((s, r) => s + num(r.ff), 0);
   const nDone = riders.filter(r => r.done && r.mapsDone != null).length; // 4맵 여정 완주만
@@ -418,8 +532,7 @@ function draw(){
 
   // 라이더 그리드
   const grid = $("#grid");
-  if (!riders.length){ grid.innerHTML = '<div id="empty">아직 입장한 학생이 없어요.<br>게임 첫 화면 → 우리 반 모드 → 교실 코드 입력 🌱</div>'; return; }
-  grid.innerHTML = "";
+  grid.innerHTML = riders.length ? "" : '<div id="empty">아직 입장한 학생이 없어요.<br>게임 첫 화면 → 우리 반 모드 → 교실 코드 입력 🌱</div>';
   const MAPICONS = [["night","🌃"],["sea","🌊"],["alley","🏮"],["city","🌆"]];
   for (const r of riders){
     const d = document.createElement("div");
@@ -472,7 +585,7 @@ function draw(){
   if (!top.length){ wl.innerHTML = '<div id="wrongEmpty">인지왜곡 관문 결과가 모이면 여기에 표시됩니다.<br>다음 수업의 포인트로 활용해보세요!</div>'; return; }
   const max = top[0][1];
   wl.innerHTML = top.map(([k, v], i) =>
-    `<div class="wrongItem"><span class="rank">${["🥇","🥈","🥉"][i]}</span>
+    `<div class="wrongItem"><span class="rank">${i + 1}</span>
      <div style="flex:1"><div class="name">${escH(k)}</div>
      <div class="wbar" style="width:${Math.round(v / max * 100)}%"></div></div>
      <span class="cnt">${v}회</span></div>`).join("");
