@@ -729,8 +729,164 @@ const ASSET_SRC={sky:"assets/sky.webp",bar:"assets/handlebar.webp",shroom:"asset
   obs:"assets/obstacle.webp",bug:"assets/insect.webp",intro:"assets/intro.mp4",
   seaSky:"assets/sea_sky.webp",jelly:"assets/jelly.webp",
   alleySky:"assets/alley_sky.webp",lantern:"assets/lantern.webp",
-  citySky:"assets/city_sky.webp",lamp:"assets/lamp.webp"};
+  citySky:"assets/city_sky.webp",lamp:"assets/lamp.webp",
+  gate:"assets/gate.webp",finish:"assets/finish.webp"};
 const IMGS={};
+// 맵별 길가 사물 묶음 (한 줄 여섯 칸). 칸마다 [폭, 높이, 키 비율, 아주 크게 세워도 되는지]
+// 그림이 없거나 못 불러오면 예전처럼 버섯·해파리·등불·가로등만 나온다
+const PROP_CELL=512;
+const PROP_META={
+  night:[[506,485,.7,1],[314,506,.95,1],[378,506,.7,1],[316,506,.9,0],[442,506,.8,1],[335,506,.65,0]],
+  sea:  [[391,506,.85,1],[316,506,.55,0],[366,506,1,1],[506,482,.55,0],[266,506,.85,0],[506,368,.5,0]],
+  alley:[[327,506,1.2,0],[265,506,.8,0],[433,506,.65,0],[486,506,.95,1],[297,506,1.25,1],[506,378,.5,0]],
+  city: [[257,506,1.6,0],[384,506,1.45,1],[506,372,.95,0],[146,506,1.5,0],[202,506,.95,0],[419,506,.95,0]]};
+const PROPS={}, PROP_REQ={};
+function loadProps(theme){
+  if(PROP_REQ[theme]||!PROP_META[theme])return;
+  PROP_REQ[theme]=1;
+  const im=new Image(); im.onload=()=>{ PROPS[theme]=im; };
+  im.onerror=()=>{ PROP_REQ[theme]=0; };            // 못 받았으면 다음 판에 다시 받아 본다
+  im.src=`assets/props_${theme}.webp`;
+}
+// ---------- 땅·도로 질감 ----------
+// 구간마다 단색으로 칠한 위에, 화면 줄 단위로 바닥 그림을 입힌다.
+// 이 게임의 세계는 평평해서 화면의 한 줄이 곧 같은 깊이다 → 줄마다 그림에서 얇은 띠 하나를 떠다 늘여 붙이면 된다.
+//  · 가로 위치는 도로 가운데를 기준으로 잰다(길가 사물과 같은 기준이라 굽은 길에서도 무늬가 미끄러지지 않는다)
+//  · 멀수록 작게 줄여 둔 그림을 쓰고(가로·세로 따로), 지평선 가까이에서는 옅어져 원래 단색·안개로 넘어간다
+//  · 그림을 못 받았거나 저사양 모드, 첫 화면에서는 예전 그대로 단색
+// [그림 가로, 세로(px), 그림 한 장이 덮는 세계 가로, 세로]
+// (달리는 동안 position 은 되감기지 않는다 — 되감기는 건 질감을 안 그리는 첫 화면뿐이라 무늬가 튀지 않는다)
+const TEX_META={
+  night:{g:[512,512,2125,2125], r:[1024,512,1700,1700]},
+  sea:  {g:[512,512,2000,2000], r:[1024,512,1687,1360]},
+  alley:{g:[512,512,2500,2500], r:[1024,512,2000,2000]},
+  city: {g:[512,512,2125,2125], r:[1024,512,1700,1700]}};
+const TEX={}, TEX_REQ={};
+let texOff=false;                 // 느려서 스스로 끈 뒤에는 이 탭에서 다시 켜지 않는다
+let texRows=[], texCx=new Float32Array(0), texKey="", texWarm=0, texSlow=0, texDrew=false;
+let texIv=0, texIvN=0, texBase=0, texBaseN=0, texTry=0, texTryIv=0, texTryN=0, texStrike=0, texWait=150, texTries=0;
+function loadTex(theme){
+  texTries=0; texStrike=0; texWait=150;            // 느림 시험은 판마다 새로 센다
+  if(TEX_REQ[theme]||!TEX_META[theme]||texOff||DRAW<=46) return;
+  TEX_REQ[theme]=1; const T=TEX[theme]||(TEX[theme]={g:null,r:null});
+  for(const k of ["g","r"]){
+    if(T[k]) continue;
+    const im=new Image(), m=TEX_META[theme][k];
+    im.onload=()=>{ const tw=im.naturalWidth, th=im.naturalHeight;
+      T[k]={im,tw,th,ww:m[2],wl:m[3],mx:Math.max(0,Math.round(Math.log2(tw))-5),my:Math.max(0,Math.round(Math.log2(th))-2),lv:{}};
+      texKey=""; };
+    im.onerror=()=>{ TEX_REQ[theme]=0; };           // 못 받았으면 다음 판에 다시 받아 본다
+    im.src=`assets/tex_${theme}_${k}.webp`;
+  }
+}
+function texReady(){ if(texOff||texTry>0||DRAW<=46||state==="attract") return false;
+  const T=TEX[themeCur]; return !!(T&&(T.g||T.r)); }
+function texKill(){ texOff=true; texRows=[]; for(const th in TEX) TEX[th]={g:null,r:null}; }
+// 반씩 줄인 그림 (세로 ly 번, 가로 lx 번). 꼭 절반씩 줄여야 이어 붙는 가장자리가 그대로 맞는다
+function texMip(t,lx,ly){
+  let c=t.im, w=t.tw, h=t.th;
+  for(let i=0;i<lx+ly;i++){
+    if(i<ly) h>>=1; else w>>=1;
+    const d=document.createElement("canvas"); d.width=w; d.height=h;
+    d.getContext("2d").drawImage(c,0,0,w,h); c=d;
+  }
+  return c;
+}
+// 줄인 그림을 필요한 만큼 옆·아래로 이어 붙인 판 — 한 줄을 drawImage 한 번으로 끝내려고
+function texMake(nd){
+  const m=texMip(nd.t,nd.lx,nd.ly), tw=nd.t.tw>>nd.lx, th=nd.t.th>>nd.ly;
+  const c=document.createElement("canvas"); c.width=tw+Math.ceil(nd.w)+2; c.height=th+Math.ceil(nd.h)+2;
+  const x=c.getContext("2d");
+  for(let yy=0;yy<c.height;yy+=th) for(let xx=0;xx<c.width;xx+=tw) x.drawImage(m,xx,yy,tw,th);
+  return nd.c=c;
+}
+// 화면 크기·맵이 바뀌면 줄 표를 다시 만든다: 줄마다 깊이·배율·옅기와, 어느 단계 그림에서 얼마만큼 떠 올지
+function texPrep(tg,tr){
+  texRows=[]; texWarm=3;
+  for(const th in TEX) for(const k of ["g","r"]){ const t=TEX[th][k]; if(t) t.lv={}; }   // 다른 맵·예전 크기의 판은 버린다
+  const n=DPR>=1.5?2:1, hC=n/DPR;                    // 줄 높이는 기기 픽셀에 맞춘다(줄 사이로 바탕색이 비치지 않게)
+  const a0=HH*0.035, a1=HH*0.14;                     // 이보다 멀면 안 그림 / 이보다 가까우면 온전히
+  for(let yd=Math.floor(H*DPR/n)*n-n; ; yd-=n){
+    const y=yd/DPR, yp=y+hC/2-HH; if(yp<=a0) break;
+    let al=(yp-a0)/(a1-a0); al=al>=1?1:al*al*(3-2*al); if(al<0.02) break;
+    const s=yp/(CAM_H*HH), ppw=s*HW, dz=CAM_DEPTH/s, rz=dz/yp;   // ppw: 세계 1 이 화면 몇 px / rz: 화면 1px 이 덮는 깊이
+    const R={y,h:hC,yc:y+hC/2,ppw,dz,al,g:null,r:null};
+    for(let i=0;i<2;i++){ const t=i?tr:tg; if(!t) continue;
+      const hx=t.tw/(t.ww*ppw), vy=t.th*rz/t.wl;      // 줄이지 않은 그림으로 치면 화면 1px 에 그림 몇 칸인지
+      const lx=clamp(Math.ceil(Math.log2(hx)-0.5),0,t.mx), ly=clamp(Math.ceil(Math.log2(vy)-0.5),0,t.my);
+      const id=lx+"_"+ly, a=(1<<lx)/hx, sh=hC*vy/(1<<ly);
+      const nd=t.lv[id]||(t.lv[id]={t,lx,ly,w:0,h:0,c:null});
+      nd.w=Math.max(nd.w,(i?Math.min(W,2*ROAD_W*ppw):W)/a); nd.h=Math.max(nd.h,sh);
+      R[i?"r":"g"]={nd,a,sh,tsx:t.tw>>lx,tsy:t.th>>ly};
+    }
+    texRows.push(R);
+  }
+  if(tr) for(const id in tr.lv) texMake(tr.lv[id]);   // 도로 것은 미리, 땅 것은 처음 쓰일 때 만든다
+}
+function texStrip(t,L,R,x0,x1,cx){
+  const sw=(x1-x0)/L.a; if(sw<=0) return;
+  const c=L.nd.c||(texWarm=3,texMake(L.nd));
+  let sx=((x0-cx)/L.a)%L.tsx; if(sx<0) sx+=L.tsx;                                   // 도로 가운데에서 잰 가로 위치
+  let sy=((1-((position+R.dz)/t.wl)%1)*L.tsy-L.sh*0.5)%L.tsy; if(sy<0) sy+=L.tsy;   // 달린 거리 + 이 줄의 깊이
+  ctx.drawImage(c,sx,sy,sw,L.sh,x0,R.y,x1-x0,R.h);
+}
+function drawTex(scr){
+  const T=TEX[themeCur], tg=T.g, tr=T.r;
+  const key=themeCur+W+"x"+H+"@"+DPR+(tg?"g":"")+(tr?"r":"");
+  if(key!==texKey){ texKey=key; texPrep(tg,tr); }
+  let k=0; while(k<scr.length&&!scr[k]) k++;
+  let pa=scr[k], pb=scr[k+1]; if(!pa||!pb) return;                   // pa 가까운 쪽, pb 먼 쪽 구간선
+  const t0=performance.now(), n=texRows.length;
+  if(texCx.length<n) texCx=new Float32Array(n);
+  // ① 줄마다 도로 가운데: 구간선 사이에서는 화면 y 를 따라 곧게 이어진다(도로 사다리꼴과 같은 식)
+  let m=0;
+  for(;m<n;m++){
+    const yc=texRows[m].yc;
+    while(pb&&pb.y>yc){ k++; pa=pb; pb=scr[k+1]; }
+    if(!pb) break;
+    texCx[m]= yc>pa.y ? HW+(pa.x-HW)*(yc-HH)/(pa.y-HH) : pa.x+(pb.x-pa.x)*(pa.y-yc)/(pa.y-pb.y);
+  }
+  // ② 도로를 다 그리고 나서 땅을 그린다 — 같은 그림에서 떠 오는 줄이 이어져야 브라우저가 한 묶음으로 보낸다
+  let late=false;
+  if(tr) for(let i=0;i<m;i++){
+    const R=texRows[i], cx=texCx[i], w=ROAD_W*R.ppw, xl=cx-w, xr=cx+w;
+    if(xr>0&&xl<W){ ctx.globalAlpha=R.al; texStrip(tr,R.r,R,xl<0?0:xl,xr>W?W:xr,cx); }
+    if((i&63)===63&&performance.now()-t0>24){ late=true; break; }    // 한 프레임을 너무 오래 붙잡지 않는다
+  }
+  if(tg&&!late) for(let i=0;i<m;i++){
+    const R=texRows[i], cx=texCx[i], w=ROAD_W*R.ppw, xl=cx-w, xr=cx+w;
+    ctx.globalAlpha=R.al;
+    if(xl>0.5) texStrip(tg,R.g,R,0,xl>W?W:xl,cx);
+    if(xr<W-0.5) texStrip(tg,R.g,R,xr<0?0:xr,W,cx);
+    if((i&63)===63&&performance.now()-t0>24) break;
+  }
+  ctx.globalAlpha=1; texDrew=true;
+  // 안전장치 ①: 이 그리기 자체가 느린 기기(가속이 안 되는 캔버스 등)면 끈다
+  const ms=performance.now()-t0;
+  if(texWarm>0) texWarm--; else if(ms>10){ if(++texSlow>=4) texKill(); } else texSlow=0;
+}
+// 안전장치 ②: 질감을 켠 채로 프레임이 눈에 띄게 느리면, 잠깐 꺼 보고 정말 질감 탓인지 가린다.
+//  끄니까 뚜렷이 빨라지는 일이 두 번 이어지면 그 뒤로는 끈 채로 둔다. 질감 탓이 아니면(기기가 원래 느리거나
+//  다른 일로 바쁜 것) 그대로 켜 두고, 한참 뒤에나 다시 본다. 절전 모드처럼 처음부터 30프레임인 기기는 시험하지 않는다.
+function texWatch(iv){
+  if(iv>250||document.hidden){ texIvN=0; texTry=0; texDrew=false; return; }   // 탭을 떠났다 온 프레임은 세지 않는다
+  if(texTry>0){                                                      // 시험 중: 질감 없이 0.7초쯤 달려 본다
+    texDrew=false;
+    if(--texTry<35){ texTryIv+=iv; texTryN++; }
+    if(texTry===0){
+      const off=texTryIv/texTryN;
+      if(texIv>off*1.25&&texIv-off>3){ if(++texStrike>=2){ texKill(); return; } texWait=150; }
+      else { texStrike=0; texWait*=4; }
+      texIvN=0;
+    }
+    return;
+  }
+  if(!texDrew){ texIvN=0; texBaseN++; texBase=texBaseN<=30?iv:texBase+(iv-texBase)*0.04; return; }   // 질감 없는 화면의 빠르기
+  texDrew=false; texIvN++;
+  if(texIvN<=30){ texIv=iv; return; }                                // 처음 반 초는 그림을 올리느라 느릴 수 있다
+  texIv+=(iv-texIv)*0.04;
+  if(texIvN>texWait&&texIv>24&&texIv>texBase*1.25&&texTries<4){ texTries++; texTry=45; texTryIv=0; texTryN=0; }
+}
 let shroomVars=null, jellyVars=null, lanternVars=null, lampVars=null;
 function makeVariants(im,hues){
   return hues.map(h=>{
@@ -757,15 +913,19 @@ loadAssets();
 const THEMES={
   night:{name:"밤의 숲", skyKey:"sky", vars:()=>shroomVars,
     ground:[[10,18,32],[16,26,48]], road:[[16,24,42],[18,28,50]], edge:"63,229,160",
+    pool:["#ff2f92","#3FE5A0","#8f6bff","#38d4ff","#e93fff"],
     storm:"생각의 폭풍", emoTitle:"이 마음의 이름은? — 가장 가까운 감정 하나"},
   sea:{name:"새벽 바다", skyKey:"seaSky", vars:()=>jellyVars,
     ground:[[9,15,30],[20,26,46]], road:[[13,20,38],[17,26,48]], edge:"56,212,255",
+    pool:["#38d4ff","#3FE5A0","#7fb4ff","#8f6bff","#ffb0a0"],
     storm:"걱정의 폭풍", emoTitle:"이 마음의 이름은? — 가장 가까운 감정 하나"},
   alley:{name:"노을 등불 골목", skyKey:"alleySky", vars:()=>lanternVars,
     ground:[[26,16,22],[48,28,32]], road:[[22,16,26],[36,24,34]], edge:"255,150,110",
+    pool:["#ff966e","#ffb347","#ff6f8f","#ffd27a","#ff8a5c"],
     storm:"소문의 폭풍", emoTitle:"친구의 마음 읽기 — 가장 가까운 감정 하나"},
   city:{name:"도시의 밤 별빛 길", skyKey:"citySky", vars:()=>lampVars,
     ground:[[10,12,24],[22,20,38]], road:[[15,16,30],[22,22,40]], edge:"255,210,120",
+    pool:["#ffd278","#ffb347","#b9a4ff","#8fe2ff","#ffe9b0"],
     storm:"냉소의 안개", emoTitle:"이 마음의 이름은? — 가장 가까운 감정 하나"}
 };
 let themeCur="night";
@@ -817,6 +977,7 @@ const SHROOM_COLS=[
 
 function buildTrack(course,theme){
   if(theme) themeCur=theme;
+  loadProps(themeCur);
   const plan=PLANS[course]||PLANS.class;
   const P=poolsFor();
   // 이벤트 배치 (콘텐츠 셔플, 위치는 플랜 순서대로) → 총 길이 자동 산출
@@ -1054,6 +1215,7 @@ function pushRider(final){
 // ---------- 진행/이벤트 ----------
 function startRide(cls){
   classMode=cls; buildTrack(pendingCourse,pendingTheme);
+  loadTex(themeCur);               // 땅·도로 질감은 달리기 시작할 때 고른 맵 것만 받는다
   moodPost=null; clearMood("#moodPost"); $("#moodDiff").innerHTML="";
   rideNo++;
   if(cls&&roomCode){
@@ -1427,6 +1589,7 @@ function render(){
   const camX=playerX*ROAD_W;
   let x=0, dx=-(segments[baseIdx%TOTAL].curve*pct);
   const scr=[]; // n → {x,y,scale,w,cx}
+  const texOn=texReady();          // 질감을 입힐 때는 선(가장자리 빛·가운데 점선)을 질감 뒤에 따로 그린다
   let prev=null;
   for(let n=0;n<DRAW;n++){
     const seg=segments[(baseIdx+n)%TOTAL];
@@ -1449,13 +1612,7 @@ function render(){
       // 도로
       const rc=mixCol(TH.road[0],TH.road[1],f);
       quad(prev.x-prev.w,prev.y,prev.x+prev.w,prev.y,p.x+p.w,p.y,p.x-p.w,p.y,`rgb(${rc[0]},${rc[1]},${rc[2]})`);
-      // 엣지 글로우 (테마 색)
-      const ea=(1-f)*0.55;
-      quad(prev.x-prev.w,prev.y,prev.x-prev.w*0.94,prev.y,p.x-p.w*0.94,p.y,p.x-p.w,p.y,`rgba(${TH.edge},${ea})`);
-      quad(prev.x+prev.w*0.94,prev.y,prev.x+prev.w,prev.y,p.x+p.w,p.y,p.x+p.w*0.94,p.y,`rgba(${TH.edge},${ea})`);
-      // 중앙 점선
-      if(((baseIdx+n)%4)<2)
-        quad(prev.x-prev.w*0.015,prev.y,prev.x+prev.w*0.015,prev.y,p.x+p.w*0.015,p.y,p.x-p.w*0.015,p.y,`rgba(180,220,255,${(1-f)*0.16})`);
+      if(!texOn) roadLines(prev,p,f,baseIdx+n,TH);
     } else if(n>0&&scr[n]){ /* gap */ }
     prev=p;
   }
@@ -1468,6 +1625,11 @@ function render(){
     quad(xb-wb,H,xb+wb,H,first.x+first.w,first.y,first.x-first.w,first.y,`rgb(${TH.road[0][0]},${TH.road[0][1]},${TH.road[0][2]})`);
     quad(xb-wb,H,xb-wb*0.94,H,first.x-first.w*0.94,first.y,first.x-first.w,first.y,`rgba(${TH.edge},.6)`);
     quad(xb+wb*0.94,H,xb+wb,H,first.x+first.w,first.y,first.x+first.w*0.94,first.y,`rgba(${TH.edge},.6)`);
+  }
+  // 땅·도로 질감 → 그 위에 가장자리 빛·가운데 점선
+  if(texOn){
+    drawTex(scr);
+    for(let n=1;n<DRAW;n++){ const p=scr[n], q=scr[n-1]; if(p&&q) roadLines(q,p,fogMix(n/DRAW),baseIdx+n,TH); }
   }
   // 수평선 안개
   g=ctx.createLinearGradient(0,HH-30,0,HH+70);
@@ -1482,18 +1644,29 @@ function render(){
     for(const sp of seg.sprites){
       if(sp.dead)continue;
       const sx=p.x+p.scale*sp.off*ROAD_W*HW;
-      if(sp.type==="shroom"){ if(n<3)continue; const hpx=p.scale*sp.size*HH;
+      if(sp.type==="shroom"){ if(n<3)continue;
+          // 열에 여섯은 새 길가 사물, 나머지는 원래 그림. 어느 것일지는 seed 로 정해 달릴 때마다 바뀌지 않게
+          const pim=PROPS[themeCur], pm=PROP_META[themeCur]; let pi=-1;
+          if(pim&&Math.floor(sp.seed*131.3)%10<6){ pi=Math.floor(sp.seed*53.7)%pm.length;
+            if(sp.size>1200&&!pm[pi][3]) pi=-1; }
+          const hpx=p.scale*sp.size*HH*(pi>=0?(sp.size>1200?Math.min(1,pm[pi][2]):pm[pi][2]):1);
           const fade=clamp((H*0.62-hpx)/(H*0.22),0,1);
           if(hpx>2&&fade>0.02){
             const vs=TH.vars();
-            if(vs){ const v=vs[Math.floor(sp.seed*7.7)%vs.length];
+            if(pi>=0){ const m=pm[pi], iw=hpx*m[0]/m[1];
+              ctx.globalAlpha=a*fade;
+              ctx.drawImage(pim,pi*PROP_CELL+((PROP_CELL-m[0])>>1),PROP_CELL-2-m[1],m[0],m[1],sx-iw/2,p.y-hpx,iw,hpx);
+              ctx.globalAlpha=1; }
+            else if(vs){ const v=vs[Math.floor(sp.seed*7.7)%vs.length];
               const iw=hpx*(v.width/v.height);
               ctx.globalAlpha=a*fade; ctx.drawImage(v,sx-iw/2,p.y-hpx,iw,hpx); ctx.globalAlpha=1; }
             else drawShroom(sx,p.y,hpx,sp.col,sp.seed,a*fade);
           } }
       else if(sp.type==="glow"){ const r=p.scale*sp.r*HH*3; if(r>0.6){
-          ctx.globalAlpha=a*0.5*(0.5+0.5*Math.sin(gameT*2+sp.bob));
-          ctx.fillStyle=sp.col.rim; ctx.beginPath(); ctx.arc(sx,p.y,Math.max(0.6,r),0,7); ctx.fill(); ctx.globalAlpha=1; } }
+          const pc=TH.pool?TH.pool[Math.floor(sp.bob*7.3)%TH.pool.length]:sp.col.rim;
+          const al=a*(0.30+0.50*(0.5+0.5*Math.sin(gameT*2+sp.bob)));
+          drawPool(sx,p.y,r*3.0,r*0.85,pc,al*0.75);        // 땅에 퍼진 빛
+          drawPool(sx,p.y-r*0.30,r*0.95,r*0.95,pc,al); } } // 가운데 밝은 알갱이
       else if(sp.type==="ff"){ const r=Math.min(Math.max(2,p.scale*58*HH),H*0.03);
           const dim=sp.bonus&&!(activeZone&&breathHeld);
           drawFF(sx,p.y-r*2.2+Math.sin(gameT*3+sp.bob)*r*0.7,r,a*(dim?0.3:1),sp.bonus,sp.rainbow?sp.bob:null); }
@@ -1546,6 +1719,14 @@ function render(){
   drawHandlebar();
 }
 
+// 구간 하나의 가장자리 빛(테마 색)과 가운데 점선
+function roadLines(prev,p,f,idx,TH){
+  const ea=(1-f)*0.55;
+  quad(prev.x-prev.w,prev.y,prev.x-prev.w*0.94,prev.y,p.x-p.w*0.94,p.y,p.x-p.w,p.y,`rgba(${TH.edge},${ea})`);
+  quad(prev.x+prev.w*0.94,prev.y,prev.x+prev.w,prev.y,p.x+p.w,p.y,p.x+p.w*0.94,p.y,`rgba(${TH.edge},${ea})`);
+  if((idx%4)<2)
+    quad(prev.x-prev.w*0.015,prev.y,prev.x+prev.w*0.015,prev.y,p.x+p.w*0.015,p.y,p.x-p.w*0.015,p.y,`rgba(180,220,255,${(1-f)*0.16})`);
+}
 function quad(x1,y1,x2,y2,x3,y3,x4,y4,fill){
   ctx.fillStyle=fill; ctx.beginPath();
   ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.lineTo(x3,y3); ctx.lineTo(x4,y4);
@@ -1639,11 +1820,44 @@ function drawObs(x,y,r,a,label,n){
 function roundRect(x,y,w,h,r){ ctx.beginPath();
   ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
   ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+// 부드러운 빛 웅덩이 (색마다 한 번만 만들어 둔다)
+const POOLS={};
+function drawPool(x,y,rx,ry,hex,alpha){
+  let g=POOLS[hex];
+  if(!g){ g=POOLS[hex]=document.createElement("canvas"); g.width=g.height=64;
+    const c=g.getContext("2d"), rg=c.createRadialGradient(32,32,0,32,32,32);
+    const n=parseInt(hex.slice(1),16), rgb=[(n>>16)&255,(n>>8)&255,n&255].join(",");
+    rg.addColorStop(0,`rgba(${rgb},1)`); rg.addColorStop(.35,`rgba(${rgb},.5)`); rg.addColorStop(1,`rgba(${rgb},0)`);
+    c.fillStyle=rg; c.fillRect(0,0,64,64); }
+  ctx.globalAlpha=clamp(alpha,0,1); ctx.drawImage(g,x-rx,y-ry,rx*2,ry*2); ctx.globalAlpha=1;
+}
+// 문 그림 속 기둥 가운데 위치(그림 폭 대비) — 기둥이 x±w/2 에 서도록 맞춘다
+const GATE={w:541,h:640,l:37.5,r:503.5,row:{mint:0,cyan:1,pink:2}};
+const FIN={w:1100,h:608,l:53,r:1047};
 function drawArch(x,y,w,h,colName,a,finish){
   const cols={mint:"63,229,160",cyan:"56,212,255",pink:"255,79,163"};
   const c=cols[colName]||cols.mint;
   const pw=Math.max(2,w*0.07);
   ctx.globalAlpha=a;
+  const im=finish?IMGS.finish:IMGS.gate;
+  if(im){
+    // 기둥 뒤로 번지는 빛
+    for(const sx of [x-w/2,x+w/2]){
+      const g=ctx.createLinearGradient(sx-pw*3.4,0,sx+pw*3.4,0);
+      g.addColorStop(0,`rgba(${c},0)`); g.addColorStop(0.5,`rgba(${c},.34)`); g.addColorStop(1,`rgba(${c},0)`);
+      ctx.fillStyle=g; ctx.fillRect(sx-pw*3.4,y-h*(finish?1:1.05),pw*6.8,h*(finish?1:1.05));
+    }
+    if(finish){
+      const k=w/(FIN.r-FIN.l), ih=FIN.h*k;
+      ctx.drawImage(im,x-w/2-FIN.l*k,y-ih,FIN.w*k,ih);
+      if(w>60){ ctx.font=`900 ${Math.max(12,w*0.09)}px Pretendard, sans-serif`; ctx.textAlign="center";
+        ctx.fillStyle="#fff"; ctx.fillText("🏁 FINISH",x,y-ih-pw*0.9); }
+    } else {
+      const k=w/(GATE.r-GATE.l), ih=h*1.12;                 // 원래 문보다 조금 높게, 둥근 머리
+      ctx.drawImage(im,(GATE.row[colName]||0)*GATE.w,0,GATE.w,GATE.h,x-w/2-GATE.l*k,y-ih,GATE.w*k,ih);
+    }
+    ctx.globalAlpha=1; return;
+  }
   // 필라 글로우
   for(const sx of [x-w/2,x+w/2]){
     let g=ctx.createLinearGradient(sx-pw*3,0,sx+pw*3,0);
@@ -2288,6 +2502,7 @@ buildTrack();
 updateTitleRecord();
 let lastT=performance.now();
 function loop(now){
+  texWatch(now-lastT);
   const dt=clamp((now-lastT)/1000,0,0.05); lastT=now;
   update(dt); render();
   requestAnimationFrame(loop);
