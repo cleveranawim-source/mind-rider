@@ -345,7 +345,7 @@ function startLive(code){
 }
 
 // ── 숨기기 (보안 규칙상 기록은 지울 수 없음 → 이 교사 화면에서만 가림) ──
-// 실제 정리(삭제)는 교목님 관리 도구로: mind-jump-firebase/docs 참고
+// 실제 정리(삭제)는 관리 도구로: mind-jump-firebase/docs 참고
 const normName = s => String(s || "").replace(/\s+/g, "").toLowerCase();
 const riderKey = r => r.nk || normName(r.name) || r.id;
 const hideKey = () => "mr_hide_" + curCode;
